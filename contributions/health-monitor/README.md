@@ -22,14 +22,13 @@ the aggregate heartbeat stops and the MCU fails the robot safe.
 > [io-board-interface](../io-board-interface). Say hi in the
 > [discussions](https://github.com/makerspet/oomwoo/discussions) so we can coordinate.
 
-# Why this, not "re-publish /cmd_vel"
+# Why this complements command expiry
 
-A dead or hung controller must stop the robot. Re-publishing `/cmd_vel` and relying
-on a drive-command timeout only covers *one* consumer and *one* failure. A stack
-health monitor is more general — a fault *anywhere* in the critical set (localization,
-costmap, the safety node itself) trips it — and it lets the MCU keep the *simplest*
-drive semantics (hold the last setpoint; controllers send explicit stops at maneuver
-ends), with **one** clean safety path instead of a timeout on every topic.
+A dead or hung controller must stop the robot. Source-command and serial-setpoint
+expiry handle stale motion commands, but only for that path. The stack health
+monitor is broader: a fault anywhere in the mode's critical roster trips the
+aggregate watchdog. [ADR-0001](../../docs/adr/0001-safe-motion-contract-v1.md)
+requires both protections; neither may replace the other.
 
 # Design sketch
 
@@ -57,7 +56,7 @@ ends), with **one** clean safety path instead of a timeout on every topic.
 # Important References
 
 - [ARCHITECTURE.md](../../docs/ARCHITECTURE.md) — the CPU↔MCU link and the MCU-asserts-CPU-reset-on-missed-health-packets contract this feeds.
-- [io-board-interface](../io-board-interface) and [mcu-io-firmware](../mcu-io-firmware) — the MCU heartbeat input, soft-stop, and CPU-reset behavior. Decide *here* what the MCU does with a *stale drive setpoint* (hold vs. drive-freshness timeout); with this monitor in place, "hold the last setpoint" is the simplest choice.
+- [io-board-interface](../io-board-interface) and [mcu-io-firmware](../mcu-io-firmware) — the MCU heartbeat input, soft-stop, and bounded CPU-reset behavior. [ADR-0001](../../docs/adr/0001-safe-motion-contract-v1.md) rejects stale-command hold: source commands expire after 150 ms and serial setpoints after 100 ms by default, with a 250 ms hard maximum.
 - [recovery-safety](../recovery-safety) — this removes the *safety* reason for the recovery node to re-publish `/cmd_vel`; recovery still sends explicit stops at the end of each maneuver.
 - Nav2 `lifecycle_manager` + *bond* — an existing "expected roster (`node_names`) + liveness (the bond breaks when a managed node dies)" mechanism you can build on or feed from. Note: we run it with `bond_timeout: 0.0` in the sim because a slow sim clock false-trips it — liveness timeouts are *jitter-sensitive*, plan margins accordingly.
 - `diagnostic_updater` / `diagnostic_aggregator` (`/diagnostics`) — the standard ROS2 way for a node to publish "alive and *well*". The deadman can consume it, but keep the final MCU-facing aggregator *tiny and auditable*.
@@ -66,20 +65,20 @@ ends), with **one** clean safety path instead of a timeout on every topic.
 
 # Request for Contribution - Instructions
 
-- *Define the contracts* (design-first; record in [SOFTWARE_INTERFACES.md](../../docs/SOFTWARE_INTERFACES.md)):
+- *Implement the accepted contracts* from [ADR-0001](../../docs/adr/0001-safe-motion-contract-v1.md) and keep [SOFTWARE_INTERFACES.md](../../docs/SOFTWARE_INTERFACES.md) aligned:
   - the per-component *heartbeat* message + topic (id, health level, stamp) and the *heartbeat-from-work* rule
   - the *roster* message + topic (critical vs. advisory, latched, per-task) and how task launches publish it
   - the *aggregate MCU heartbeat* plus the *arming / fail-safe / recovery* states
 - *Build the aggregator node* — roster match, freshness + health check, fail-safe default, arming window, single-heartbeat output. Keep it small and auditable.
 - *Instrument a few critical nodes* to emit work-path heartbeats (start with the recovery/safety node and the controller); optionally bridge Nav2 *bond* / `/diagnostics` into the roster.
-- *Pick timing* — component-rate < aggregator-rate < MCU-timeout, with margins that survive clock/load jitter; document the *detect-to-stop* budget versus robot speed (at vacuum speeds a sub-second budget is < 0.3 m).
+- *Validate timing* — use the ADR freshness classes, 50 Hz aggregator, 100 ms MCU soft-stop, and 170 ms health-fault-to-inhibit budget under the published load/RTF profile.
 - *Simulate the MCU side first* — a stand-in that consumes the aggregate heartbeat and soft-stops `/cmd_vel`, so the whole loop is testable headless before firmware exists; hand the behavior to [mcu-io-firmware](../mcu-io-firmware).
 - post in [Project Discussions](https://github.com/makerspet/oomwoo/discussions?discussions_q=) to let everyone know you're working on it, and post your progress
 - iterate with review; TBD, expect the RFC to evolve
 
 ## Acceptance criteria
 
-- A written *heartbeat + roster + aggregate* contract in SOFTWARE_INTERFACES.md.
+- The ADR-defined *heartbeat + roster + aggregate* contract is implemented without weakening its rosters, timing, arming, or no-replay rules.
 - An aggregator that, in sim, *stops the robot* when any expected critical node is
   killed / hung / missing, and *refuses to arm* until the full roster is healthy —
   demonstrated headless.

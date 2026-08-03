@@ -55,6 +55,7 @@ and stack-liveness safety lives in [health-monitor](../health-monitor).
 - [clean-and-map RFC](../clean-and-map) and [urdf-gazebo-sim RFC](../urdf-gazebo-sim) — the *bumper* (left / right / front) and any cliff / wheel-drop sensors this package reacts to.
 - [nav-localize RFC](../nav-localize) — pickup / kidnap detection ties into relocalization.
 - [ROS2 software interfaces](../../docs/SOFTWARE_INTERFACES.md) — shared topic/action/service contract for simulation-first modules.
+- [ADR-0001 safe motion contract](../../docs/adr/0001-safe-motion-contract-v1.md) — normative velocity, duration, step, ladder-deadline, anti-thrash, terminal-state, and reset limits.
 - [OOMWOO ROS2 development](https://github.com/makerspet/oomwoo-install) — build OOMWOO ROS2 Docker image(s) with your packages.
 - Nav2's behavior/recovery server can *compose* recoveries, but note its `spin` / `backup` are collision-averse (see *Design direction* above) — for wedges, prefer contact-aware escapes.
 - *Prior art — the reactive layer everyone uses:* iRobot behavior-based vacuum control — [multi-mode coverage](https://image-ppubs.uspto.gov/dirsearch-public/print/downloadPdf/6809490) ([7173391](https://image-ppubs.uspto.gov/dirsearch-public/print/downloadPdf/7173391)) and [learned escape behaviors](https://image-ppubs.uspto.gov/dirsearch-public/print/downloadPdf/11656628); Brooks, *A Robust Layered Control System for a Mobile Robot* (subsumption, 1986).
@@ -70,7 +71,7 @@ and stack-liveness safety lives in [health-monitor](../health-monitor).
   - for *wedges*, prefer *contact-aware, open-loop* escapes (see *Design direction* above) over Nav2 `spin` / `backup`, which are collision-averse and stall in the wedge; start from the bumper-pattern escape heuristics and tune them in sim
   - post in [Project Discussions](https://github.com/makerspet/oomwoo/discussions?discussions_q=) to let everyone know you're working on it, and post your progress
 - *escalation*
-  - if behavior *N* fails, try *N+1*; track attempts per situation so the robot doesn't repeat a recovery forever
+  - if behavior *N* fails, try *N+1* within ADR-0001's five-step, one-traversal, 6.0 s and anti-thrash caps
 - *pause-and-alert*
   - when the whole ladder is exhausted, stop safely, publish a clear *error / status*, and wait for a human or a resume command — *never thrash*
 - *safety sensors*

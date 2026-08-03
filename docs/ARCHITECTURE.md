@@ -46,7 +46,8 @@ robot application platform. Architectural boundaries (especially the app layer i
        serial (cmds/telemetry) +     |  custom serial protocol
        CPU-reset / health GPIO       |  (NOT micro-ROS)
       +-------------+----------------v---------------+
-      |  MCU - STM32G070 (FreeRTOS, static alloc)    |
+      |  MCU - STM32G473VCT6 (current I/O-board and  |
+      |  firmware RFC target; FreeRTOS, static alloc) |
       |  motors · encoders · sensors · charging ctrl |
       |  SAFETY (no Linux/ROS2): bumper/cliff/wheel- |
       |  drop stop · current limit · CPU watchdog    |
@@ -64,6 +65,9 @@ robot application platform. Architectural boundaries (especially the app layer i
 
 > The CPU/MCU split keeps *all hard safety on the MCU*, independent of Linux/ROS2.
 > Interfaces are largely decided (see §5); refine as the io-pcb spec settles.
+> The software stack pictured (SLAM, Nav2, behavior) is the full target
+> architecture; the Aug 31 MVP (§7) implements only through manual mapping —
+> see §6.1 for the MVP/post-MVP split.
 
 ## 4. Coordinate frames and conventions
 
@@ -104,9 +108,10 @@ Every hardware module's RFC must specify, against this standard:
   NTC temperature sense. Chemistry is now decided; see the [BOM](../BOM.md).
 - *TBD:* Power rails distributed to modules (VBAT, 5V, 3.3V) and connector types/pinouts.
 - *CPU ↔ MCU:* a *custom high-speed serial protocol* (not micro-ROS) carries
-  commands/telemetry, plus discrete GPIOs (CPU power on/off, and a CPU-reset line
-  the MCU asserts on missed health packets). The *MCU owns motors and sensors*; the
-  CPU never drives them directly.
+  commands/telemetry, plus discrete GPIOs (CPU power on/off and a CPU-reset line
+  used only by the bounded escalation in
+  [ADR-0001](adr/0001-safe-motion-contract-v1.md)). The *MCU owns motors and
+  sensors*; the CPU never drives them directly.
 - *Sensors:* bumper/cliff/wheel-drop and analog IR are *MCU-side* (digital in / ADC);
   the *LiDAR (UART, ~5 Hz)*, MIPI camera(s), IMU, and serial audio attach to the *CPU*.
 
@@ -131,19 +136,25 @@ NPU options).
 - The earlier bespoke *RK3562* reference schematic is *dropped* in favour of the
   CM4/CM5 carrier.
 
-*MCU (real-time / safety controller).* A dedicated microcontroller — *tentatively
-the STM32G070RBT6* (~56 GPIO incl. 16 ADC channels, ~$1 at JLCPCB, LQFP not BGA) —
-owns *motors, encoders, all sensors, battery-charging control, and safety*. Its
-role is *fixed*: functionality does not migrate onto the CPU, and CPU work does not
-migrate onto the MCU.
+*MCU (real-time / safety controller).* A dedicated microcontroller — currently
+the *STM32G473VCT6* as the I/O-board and firmware RFC design target — owns
+*motors, encoders, all sensors, battery-charging control, and safety*. Its role
+is *fixed*: functionality does not migrate onto the CPU, and CPU work does not
+migrate onto the MCU. The upstream I/O-board SPEC remains WIP and does not itself
+lock a part number. The hardware and firmware are not built or verified; the final
+part lock is pending maintainer review before layout/fabrication. The
+*STM32G070RBT6* in the starting schematic is a *historical, unvalidated
+reference*, not the current target.
 - Firmware is *tentatively FreeRTOS* (static allocation, watchdog, guaranteed
   reaction times, CE-oriented) speaking a *custom serial protocol — not micro-ROS*
   (the tried-and-true consumer-vacuum approach; cf. the reverse-engineered
   [3irobotix protocol](https://github.com/codetiger/VacuumRobot)).
-- *Hard safety lives here, independent of Linux/ROS2:* the MCU stops all motors on
-  a *bumper hit, cliff detection, or wheel-drop*, current-limits a *stuck brush*,
-  and *watchdogs the CPU* — if the CPU's health packets stop, it stops the motors
-  and can *reset the CPU*.
+- *Hard safety lives here, independent of Linux/ROS2:* the MCU forces traction
+  and cleaning actuators safe on a *bumper hit, cliff detection, wheel-drop*,
+  overcurrent, or watchdog fault. Missed health packets first cause motor
+  inhibit; CPU reset is a separate bounded escalation with boot grace and a
+  terminal latch, as fixed by
+  [ADR-0001](adr/0001-safe-motion-contract-v1.md).
 - Tentative ~60-signal pin budget: see the [io-pcb RFC](../contributions/io-pcb)
   appendix (why the MCU needs a high-GPIO part).
 
@@ -179,6 +190,16 @@ replaces the STM32.
   on these interfaces, not on each other's code. See
   [SOFTWARE_INTERFACES.md](SOFTWARE_INTERFACES.md) for the current draft ROS2
   graph contract.
+- *MVP boundary:* the Aug 31 MVP (§7) ends at manual SLAM/mapping and teleop
+  drive. Nav2 (autonomous navigation/localization on a saved map) is a
+  *post-MVP foundational extension* — the stack in §3/§5.4 is architected to
+  carry it, but it is not a core MVP node.
+- *Frontier exploration / autonomous coverage* — the goal behind RFCs such as
+  [clean-and-map](../contributions/clean-and-map) — is `P2` under the
+  [RFC backlog](RFC_BACKLOG.md) phase legend, not MVP, unless a maintainer
+  revises this architecture. An active RFC folder means design/work coverage
+  for that module exists; it does not mean the capability is implemented or
+  MVP-scoped (see [RFC_BACKLOG.md](RFC_BACKLOG.md)).
 
 ### 6.2 Simulation
 - Gazebo + URDF, with a set of residential-layout worlds for navigation and
@@ -198,6 +219,12 @@ no autonomous exploration, no Home Assistant, no app layer.
 *Explicit non-goals for MVP:* autonomous coverage, docking, auto-empty, mopping,
 Home Assistant, the app platform, accessories. These are later phases.
 
+Nav2 itself is a post-MVP foundational extension (§6.1): the software stack is
+architected to carry it, but it is not required to hit the Aug 31 boundary,
+which ends at manual mapping. Frontier-exploration / autonomous-coverage work
+is `P2` per the [RFC backlog](RFC_BACKLOG.md) phase legend unless a maintainer
+changes this architecture.
+
 *Critical-path ownership:* the maintainer (+ small core) own the chassis,
 interface specs, and integration so the MVP does not depend on volunteer delivery
 timing. Community modules accelerate and improve the MVP; they do not block it.
@@ -216,7 +243,10 @@ bumper/cliff/wheel-drop, current-limits a stuck brush, and watchdog-resets the C
 
 ## 9. Roadmap (phases after MVP)
 
-1. Rechargeable battery + basic dock + autonomous floor mapping.
+1. Rechargeable battery + basic dock + autonomous floor mapping (`P2` per the
+   [RFC backlog](RFC_BACKLOG.md) phase legend — includes the
+   frontier-exploration / autonomous-coverage goal behind
+   [clean-and-map](../contributions/clean-and-map)).
 2. Home Assistant integration.
 3. Application layer (Podman app runtime) + first delightful apps.
 4. Accessories and novel apps; integrations (e.g., LeRobot arm).
@@ -230,8 +260,11 @@ bumper/cliff/wheel-drop, current-limits a stuck brush, and watchdog-resets the C
   charged 16.8 V CC/CV. See §5.3, §8.
 - Can OOMWOO's onboard ROS2 stack fit in *2 GB* (composable nodes, selective Rust)
   rather than 4 GB? To be answered by the compute-benchmark.
-- MCU family: *STM32G070RBT6* is the tentative pick (GPIO/ADC count, ~$1 at JLCPCB,
-  LQFP) — open to alternatives.
+- MCU part lock: *STM32G473VCT6* is the current I/O-board and firmware RFC design
+  target, replacing the historical, unvalidated *STM32G070RBT6* starting-schematic
+  reference.
+  Hardware and firmware are not built or verified; final lock remains pending
+  maintainer review before layout/fabrication.
 - One hardware-agnostic HAL covering reference vacuum + DIY builds (community idea)?
 - Module selection process: who decides which competing implementation wins, and
   on what criteria? (See each module's acceptance criteria.)

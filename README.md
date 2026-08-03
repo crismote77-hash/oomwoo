@@ -17,7 +17,9 @@ affordable 2D LiDAR to map your home and navigate on its own. Local, no
 cloud required for regular functionality, no vendor lock-in. Follow us building in public
 [Discord](https://discord.gg/3y2JKz5T25) | [X](https://x.com/@0OMWO0) | [Instagram](https://www.instagram.com/oomw0o/) | [Facebook](https://www.facebook.com/profile.php?id=61591466775035) | [Reddit](https://www.reddit.com/r/oomwoo/) | [newsletter](https://stats.sender.net/forms/bo2rAK/view) | [YouTube](https://www.youtube.com/@makerspet) | [oomwoo.com](https://oomwoo.com/) | [Tutorials](https://makerspet.com/learn/)
 
-> Early [build instructions](docs/BUILD_INSTRUCTIONS.md) will be available in Fall 2026.
+> See the current [build instructions](docs/BUILD_INSTRUCTIONS.md). Contributors
+> moving the Phase 0 and simulator work to another machine should start with the
+> [development handoff](docs/DEVELOPMENT_HANDOFF.md).
 
 Reference design images - this is approximately how the finished design will look:
 
@@ -108,7 +110,7 @@ repo (docs and specs go in-tree), and send a short PR linking it from the module
 | Live robot bring-up & validation | [live-robot-bringup](./contributions/live-robot-bringup) | Ready to start work | Connect the placeholder Proscenic M6 Pro to ROS2, re-run sim tests on hardware |
 | Source 3D models (STEP) for BOM parts | [source-3d-models](./contributions/source-3d-models) | In progress | Obtain / measure / model STEP files of off-the-shelf parts (wheels, fans, caster…) so mounts fit |
 | Procure part specs & datasheets | [part-specs](./contributions/part-specs) | In progress | Find/measure/reverse-engineer specs (pinouts, encoder PPR, torque, how to drive fans…) for sourced parts |
-| I/O + motor-driver PCB | [io-pcb](./contributions/io-pcb) | In progress | I/O board with CM4/CM5 socket, STM32G070 MCU - motors, sensors, 4S2P charging, safety, FreeRTOS, custom serial to CM4/CM5, 2D LiDAR header, IMU, audio serial/amp/speaker, MIPI camera(s) i/f; KiCad, JLCPCB |
+| I/O + motor-driver PCB | [io-pcb](./contributions/io-pcb) | In progress | I/O board with CM4/CM5 socket, current RFC target STM32G473VCT6 - motors, sensors, 4S2P charging, safety, FreeRTOS, custom serial to CM4/CM5, 2D LiDAR header, IMU, audio serial/amp/speaker, MIPI camera(s) i/f; final part lock pending maintainer review before layout/fabrication; KiCad, JLCPCB |
 | I/O board software interface | [io-board-interface](./contributions/io-board-interface) | Ready to start work | CPU/MCU serial contract, ROS2 bridge mapping, safety watchdog behavior, hardware signal ownership, and bringup validation |
 | MCU I/O board firmware | [mcu-io-firmware](./contributions/mcu-io-firmware) | In progress | STM32G473 firmware: Arduino (STM32duino) API + FreeRTOS + a HAL/ISR real-time safety core; motors, sensors, charging, custom serial to the CPU; [repo](https://github.com/makerspet/oomwoo-io-firmware) |
 | Fit software into 2GB RAM | [compute-benchmark](./contributions/compute-benchmark) | 2GB achieved | ROS2 node composition, Rust; remove Gazebo, desktop UI |
@@ -130,7 +132,7 @@ repo (docs and specs go in-tree), and send a short PR linking it from the module
 - [remakeai/vacuum_ros2_bridge](https://github.com/remakeai/vacuum_ros2_bridge) — ROS2 bridge for a 3irobotix CRL-200-based vacuum (Proscenic), full ROS2 control
 - [Dennis Giese / robotinfo.dev](https://robotinfo.dev) — teardowns and rootability of commercial robot vacuums.
 - [Build a ROS2/LiDAR robot crash course](https://makerspet.com/blog/build-arduino-self-driving-robot-video-instructions/) - watch this if you have no robotics experience
-- [Open Mower](openmower.de) - open-source outdoor lawn mower
+- [Open Mower](https://openmower.de) - open-source outdoor lawn mower
 - [AlieksieievYurii/vacuum-cleaner](https://github.com/AlieksieievYurii/vacuum-cleaner) — a DIY 3D-printed robot vacuum (Raspberry
   Pi Zero W, gyroscope-based, Fusion 360, Android control app, no dock)
 

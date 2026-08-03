@@ -26,6 +26,7 @@ contribution and the acceptance bar.
 - *CPU ↔ MCU serial contract* — [io-board-interface RFC](../io-board-interface) —
   the custom serial framing, command/telemetry set, and health/watchdog handshake.
 - *System architecture* — [ARCHITECTURE.md §5.4](../../docs/ARCHITECTURE.md) — the CPU/MCU split and safety rationale.
+- *Normative safe-motion behavior* — [ADR-0001](../../docs/adr/0001-safe-motion-contract-v1.md) — actuator inhibit, setpoint expiry, watchdog timing, bounded CPU reset, terminal latch, and reset authority.
 - *Simulated MCU link* — the [oomwoo-install](https://github.com/makerspet/oomwoo-install)
   serial stub lets the CPU side be developed/tested before the board exists.
 - [STM32duino](https://github.com/stm32duino/Arduino_Core_STM32) · [STM32FreeRTOS](https://github.com/stm32duino/STM32FreeRTOS)
@@ -62,8 +63,9 @@ Phased bring-up (details and the peripheral map are in the firmware repo README)
 - *All sensors* — cliff / dock / side-proximity IR (ADC), bumpers, wheel-drop, IMU
   (SPI), current channels.
 - *Safety layer* — ISR-level cliff/bumper/wheel-drop stop, per-motor overcurrent
-  limiting, IWDG, CPU watchdog/reset; *measure and document* each cutoff's
-  worst-case reaction time; include a hazard note.
+  limiting, IWDG, and ADR-0001's MCU watchdog, bounded reset, and all-actuator
+  terminal latch; *measure and document* each cutoff's worst-case reaction time;
+  include a hazard note.
 - *Charging supervisor* — power-path charger control, 0.5C cap, input DPM, graceful
   "insufficient charger" handling.
 - *Integration* — run end-to-end against the CPU (or the simulated MCU serial tool).

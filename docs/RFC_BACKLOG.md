@@ -5,8 +5,18 @@ Planned modules that are *not yet active RFCs*. The RFCs ready to work on *now* 
 spec is under [contributions/](../contributions). An item here graduates into an active RFC
 (its own `contributions/<module>/` folder) once it is unblocked and ready.
 
-*Phase legend:* `MVP` = targeted for the bare-bones build · `P2` = next phase ·
-`P3+` = later. *Safety* = requires a maintainer safety review.
+A row here, or an "active" RFC folder under `contributions/`, marks *design/work
+coverage* only — a maintainer or contributor has scoped or is scoping the module.
+It is not a claim of implementation, and it is not runtime-verified until
+validated against the tracked, version-bound evidence requirements in
+[SIMULATION_EVIDENCE_MATRIX.md](SIMULATION_EVIDENCE_MATRIX.md).
+
+*Phase legend:* `MVP` = targeted for the bare-bones build — ends at manual
+mapping, see [ARCHITECTURE.md §7](ARCHITECTURE.md#7-mvp-definition-target-2026-08-31)
+· `P2` = next phase (includes Nav2-based autonomous navigation and
+frontier-exploration / autonomous-coverage work, unless a maintainer revises
+that architecture) · `P3+` = later. *Safety* = requires a maintainer safety
+review.
 
 ## On hold (have an RFC, paused pending sourced parts + a 3D reference design)
 
@@ -27,7 +37,7 @@ The motor-driver / power PCB and battery charging are now the active
 |---|---|---|---|
 | Chassis / base frame (reference) | `hw-chassis` | MVP | Integration backbone; defines the mechanical interface. Maintainer-owned. |
 | Drive-wheel mounts (L/R) | `hw-wheel-mount` | MVP | Mount + suspension around the sourced wheel modules. |
-| Compute mount (RPi 5) | `hw-compute-mount` | MVP | Mount + airflow for the Pi 5. |
+| Compute Module carrier/mount (Raspberry Pi CM4/CM5) | `hw-compute-mount` | MVP | Carrier/mount + airflow for the Raspberry Pi Compute Module CM4/CM5. |
 | LiDAR mount | `hw-lidar-mount` | MVP | Centered turret; parametric for other models. |
 | Main brush assembly | `hw-main-brush` | MVP | *Tapered rubber anti-tangle roller* + drive. |
 | Bumper (mechanical + switches) | `hw-bumper` | MVP | Contact detection. |
@@ -36,14 +46,18 @@ The motor-driver / power PCB and battery charging are now the active
 | Wiring harness | `hw-harness` | MVP | Connector pinouts per [io-pcb](../contributions/io-pcb) + [part-specs](../contributions/part-specs). |
 | Side brush | `hw-side-brush` | P2 | Edge cleaning. |
 | Mop module (dual-spinning) | `hw-mop` | P2 | 3D-printed *dual-spinning* pads; skip the self-washing roller. |
-| Charging dock (basic) | `hw-dock` | MVP | *Safety.* Contacts + alignment. |
+| Charging dock (basic) | `hw-dock` | P2 | *Safety.* Contacts + alignment. |
 | Charging dock (auto-empty) | `hw-dock` | P2 | |
 | Charging dock (mop wash/dry) | `hw-dock` | P2 | |
 
 ## Planned software (later phase)
 
-Foundational software (URDF, sim, SLAM, Nav2, coverage, teleop, sensors) is already covered by
-the active RFCs. Remaining, later-phase work:
+Foundational software (URDF, sim, SLAM, Nav2, coverage, teleop, sensors) already has RFC
+design/work coverage in the active RFCs — that scopes the spec and design work, not an
+implementation or runtime-verification claim. Within that set, MVP scope stops at manual
+SLAM/mapping; Nav2 and frontier-exploration/autonomous-coverage work (e.g.
+[clean-and-map](../contributions/clean-and-map)) are post-MVP and phase `P2` per the legend
+above. Remaining, later-phase work:
 
 | Module | ID | Phase | Notes |
 |---|---|---|---|

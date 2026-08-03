@@ -32,7 +32,7 @@ Nav2 / recovery / jobs / diagnostics
 | `/oomwoo/cleaning/pump_pct` | `std_msgs/msg/UInt8` | Set water pump speed percent. | `CLEANING_MOTORS_SET` |
 | `/oomwoo/lidar/motor_pct` | `std_msgs/msg/UInt8` | Set LiDAR motor PWM if the MCU owns LiDAR motor control. | `LIDAR_MOTOR_SET` |
 | `/oomwoo/io/clear_faults` | `std_srvs/srv/Trigger` or custom service | Clear selected latched faults after safe conditions return. | `CLEAR_LATCHED_FAULT` |
-| `/oomwoo/dock/final_cmd_vel` | `geometry_msgs/msg/Twist` | Optional slow final-approach command after Nav2 reaches predock pose. | `DRIVE_SETPOINT` with tighter clamps. |
+| `/cmd_vel/dock` | `geometry_msgs/msg/Twist` | Reserved arbiter input for a future slow final approach; motion-inhibited in `safe_motion_contract/v1`. | Future `DRIVE_SETPOINT` with versioned tighter clamps. |
 
 ## Published ROS2 outputs
 
@@ -59,7 +59,7 @@ Nav2 / recovery / jobs / diagnostics
 | Interface | QoS/rate |
 |---|---|
 | `/cmd_vel` input | Reliable or best-effort with small queue; stale values must not be replayed. |
-| `DRIVE_SETPOINT` serial output | 20-50 Hz while active, short duration field. |
+| `DRIVE_SETPOINT` serial output | 50 Hz while active; 100 ms duration by default and 250 ms hard maximum. |
 | `FAST_TELEMETRY` serial input | 50-100 Hz target. |
 | Battery/power topics | 1-5 Hz. |
 | Diagnostics | 1 Hz plus event bursts. |
@@ -73,7 +73,7 @@ The bridge should be a lifecycle node or equivalent state machine.
 |---|---|
 | `unconfigured` | No serial connection, no actuator commands. |
 | `inactive` | Serial may be open, but no heartbeat and no motion outputs. |
-| `active` | Heartbeat running, setpoints accepted, telemetry published. |
+| `active` | Component liveness comes from serial/telemetry work; aggregate health gates setpoint forwarding; telemetry is published. |
 | `error` | Heartbeat stopped, setpoints zeroed, diagnostics explain cause. |
 
 On deactivate, shutdown, or crash, the heartbeat stops. The MCU then stops
@@ -81,19 +81,23 @@ motion independently.
 
 ## Arbitration
 
-Only one ROS2 component should write `/cmd_vel` at a time. The bridge should not
-solve high-level arbitration; it should enforce low-level safety:
+The bridge does not solve high-level arbitration. The canonical source and
+priority contract are [ADR-0001](../../../../docs/adr/0001-safe-motion-contract-v1.md):
+dedicated source topics feed one arbiter and motion-safety filter before the
+final `/cmd_vel`. The bridge enforces low-level safety:
 
 - clamp max linear/angular velocity
 - clamp setpoint duration
 - send zero setpoints on deactivate
 - stop forwarding motion while e-stop, cliff, wheel-drop, or CPU timeout is
   latched
+- force traction, brushes, fan, and pump to zero in terminal safe state
+- reject replay of commands received before a fault or rearming
 
-Docking has a special low-speed phase after Nav2 reaches a known predock pose.
-During that phase, the dock controller may publish `/oomwoo/dock/final_cmd_vel`;
-the bridge should apply tighter velocity clamps and shorter setpoint durations
-than normal navigation, while the MCU keeps the same hard-stop authority.
+Docking remains motion-inhibited in `safe_motion_contract/v1`. A later version
+may enable `/cmd_vel/dock` only after defining its complete critical roster,
+numeric low-speed clamps, shorter setpoint duration, and acceptance evidence.
+The MCU keeps the same hard-stop authority in every version.
 
 ## Message evolution
 

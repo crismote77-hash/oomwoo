@@ -1,209 +1,218 @@
 # OOMWOO ROS2 Software Interfaces
 
-> Status: DRAFT. This is the shared software contract for simulation-first
-> contributions. It reflects the current `urdf-gazebo-sim` package and should be
-> updated whenever a module needs a new public topic, service, action, frame, or
-> parameter.
+> Status: DRAFT. This is the shared, simulation-first interface contract. It
+> records the names and types already present in the parent documentation and
+> linked `oomwoo-gazebo` source; it does not turn an implementation or a topic
+> publisher into proof of runtime behavior.
 
-## Purpose
+## Purpose and evidence vocabulary
 
-OOMWOO software modules are meant to be swappable. A contributor should be able
-to build `clean-and-map`, `nav-localize`, `recovery-safety`, `dock-cycle`, or
-`cleaning-jobs` without depending on another module's private implementation.
+Modules are swappable: consumers depend on public ROS 2 interfaces, not on
+another module's private implementation. The contract is intentionally split
+into three questions:
 
-This document defines the public ROS2 surface area those modules can share while
-the hardware is still evolving. It is not a final hardware API.
+1. **Interface existence** — is the name, type, direction, and semantic owner
+   specified by a source document or configuration?
+2. **Publisher/implementation** — is there a bridge, plugin, launch path, or
+   node that implements or advertises the interface?
+3. **Behavior verification** — is there a tracked, version-bound runtime or
+   test artifact for the behavior? A publisher existing is not evidence that a
+   sensor produced a received sample or the intended physical event.
 
-## Naming rules
+The phase scope and evidence ledger live in
+[`SIMULATION_EVIDENCE_MATRIX.md`](SIMULATION_EVIDENCE_MATRIX.md).
 
-- Public names below are shown as root topics, for example `/scan`. Launch files
-  and node configs may use relative names such as `scan` when they resolve to
-  the same root topic in the default launch.
-- Use REP-103 frames and SI units.
-- Prefer standard ROS2/Nav2 message types before adding custom OOMWOO messages.
-- If a module introduces a new public interface, document the producer, consumer,
-  message type, QoS expectation, and failure behavior in its README and update
-  this file.
-- Simulation-only details, such as Gazebo collision entity names, must not leak
-  into cross-module contracts unless they are explicitly marked as simulation
-  diagnostics.
+## Naming and frame rules
+
+- Public names are shown as root names, for example `/scan`. Relative names in
+  launch files are acceptable only when they resolve to the same default root
+  name.
+- Use standard ROS 2 and Nav2 types before introducing an OOMWOO-specific type.
+- Use SI units and REP-103 conventions. The architecture still leaves the
+  `base_link` origin, reference plane, diameter, and height envelope open.
+- Simulation-only Gazebo entity and collision names stay behind a simulation
+  adapter; they are not hardware contracts.
+- A new interface must document its producer, consumer, type, QoS expectation,
+  and failure behavior in its contribution RFC and here.
 
 ## Frames
 
-| Frame | Owner | Meaning |
-|---|---|---|
-| `map` | SLAM/localization | Global map frame used by SLAM, AMCL, Nav2, and saved maps. |
-| `odom` | Base odometry | Locally continuous odometry frame. |
-| `base_footprint` | Robot description / odometry | Planar base frame for navigation. |
-| `base_link` | Robot description | Main robot body frame. Hardware modules should reference this once geometry is frozen. |
-| `base_scan` | Robot description | 2D LiDAR frame. |
-
-Open decision: `base_link` origin, reference plane, robot diameter, and height
-envelope are still defined in `ARCHITECTURE.md`.
-
-## Baseline Topics
-
-These topics are provided by the current Gazebo simulation or standard Nav2/SLAM
-bringup and should be treated as the MVP baseline.
-
-| Topic | Type | Direction | Producer | Consumers |
-|---|---|---|---|---|
-| `/cmd_vel` | `geometry_msgs/msg/Twist` | Command | Teleop, Nav2 velocity smoother, recovery nodes | Gazebo diff-drive / base controller |
-| `/odom` | `nav_msgs/msg/Odometry` | State | Gazebo odometry / base controller | SLAM, AMCL, Nav2, recovery and job logic |
-| `/tf` | `tf2_msgs/msg/TFMessage` | State | Robot state publisher, odometry, SLAM/localization | All pose-aware modules |
-| `/joint_states` | `sensor_msgs/msg/JointState` | State | Gazebo joint state publisher / hardware base | Robot state publisher, diagnostics |
-| `/scan` | `sensor_msgs/msg/LaserScan` | Sensor | 2D LiDAR / Gazebo LiDAR | SLAM, AMCL, Nav2 costmaps, wall following |
-| `/map` | `nav_msgs/msg/OccupancyGrid` | State | SLAM or map server | Nav2, cleaning, zones, visualization |
-| `/bumper_left` | `ros_gz_interfaces/msg/Contacts` in Gazebo | Sensor | Gazebo left contact sensor | Recovery, safety, clean-and-map obstacle handling |
-| `/bumper_right` | `ros_gz_interfaces/msg/Contacts` in Gazebo | Sensor | Gazebo right contact sensor | Recovery, safety, clean-and-map obstacle handling |
-
-### Bumper events
-
-The current simulation publishes raw Gazebo contact messages:
-
-- Message type: `ros_gz_interfaces/msg/Contacts`
-- Contact list field: `contacts`
-- Per-contact fields: `collision1`, `collision2`, `positions`, `normals`,
-  `depths`, `wrenches`
-
-Consumers should treat `len(msg.contacts) > 0` as a bumper event after filtering
-out ground-plane contacts. Do not read a `collisions` field; that belongs to the
-single-contact message type and is not what the bridge publishes.
-
-Hardware may eventually replace raw Gazebo contacts with a normalized bumper
-message. Until that decision is made, module submissions should isolate the
-Gazebo-specific parsing behind a small adapter.
-
-## Nav2 Interfaces
-
-Modules should reuse Nav2 actions and servers where possible.
-
-| Interface | Type | Typical consumer |
-|---|---|---|
-| `/navigate_to_pose` | `nav2_msgs/action/NavigateToPose` | `nav-localize`, `cleaning-jobs`, `dock-cycle` |
-| `/navigate_through_poses` | `nav2_msgs/action/NavigateThroughPoses` | Coverage, room jobs, dock approach |
-| Nav2 behavior server | `spin`, `backup`, `drive_on_heading`, `wait` behaviors | Recovery and local fallback logic |
-| Costmaps | Nav2 local/global costmap topics | Obstacle handling, zones, diagnostics |
-| Map saver | Nav2 map saver service/CLI | `clean-and-map`, `nav-localize` |
-
-If a module needs to command motion directly, it must define how it arbitrates
-with Nav2 and recovery nodes so two nodes do not fight over `/cmd_vel`.
-
-## Module Contracts
-
-| Module | Inputs | Outputs / public behavior |
-|---|---|---|
-| `urdf-gazebo-sim` | `/cmd_vel` | Publishes `/scan`, `/odom`, `/tf`, `/joint_states`, `/bumper_left`, `/bumper_right`; provides worlds and robot description. |
-| `clean-and-map` | `/scan`, `/odom`, `/tf`, bumper events, optional Nav2 actions | Drives first-pass coverage, produces a complete map, defines a done condition, saves map artifacts. |
-| `nav-localize` | Saved map, `/scan`, `/odom`, `/tf`, Nav2 bringup | Provides known-map navigation, relocalization, and map-resume behavior. |
-| `recovery-safety` | Bumper events, future cliff/wheel-drop/pickup/e-stop signals, Nav2 failures | Stops or gates motion, runs bounded recoveries, publishes clear pause/error status. |
-| `floor-care` | `/scan`, map/coverage context, future surface sensor | Provides wall/edge following, surface classification, and mop actuator decisions. |
-| `cleaning-jobs` | Saved map, zones, coverage progress, battery/bin/mop status, Nav2 actions | Provides start/pause/resume/cancel/status job behavior suitable for a future Home Assistant layer. |
-| `dock-cycle` | Nav2/localization, dock marker, battery/service state | Provides undock, return-to-dock, precise docking, recharge/service completion, and find-dock fallback. |
-| `live-robot-bringup` | Hardware drivers, same logical topics | Validates that hardware exposes the same public interfaces as the simulation. |
-
-## Status and Errors
-
-The final robot status API is still open. Until it is selected, modules that
-need status reporting should document:
-
-- `state`: short machine-readable state, for example `cleaning`, `recovering`,
-  `paused`, `docked`, or `error`
-- `reason_code`: stable machine-readable reason, for example `BUMPER_STUCK`,
-  `LOCALIZATION_LOST`, or `LOW_BATTERY`
-- `message`: human-readable explanation
-- `recoverable`: whether a resume command is expected to work
-- `source`: module name that produced the status
-
-Open decision: choose the transport and type for cross-module status, likely a
-standard diagnostic message or a small OOMWOO-specific message package.
-
-## QoS and Parameters
-
-- `use_sim_time` should be true in simulation launch files.
-- Sensor streams such as `/scan` should use sensor-data QoS where configurable.
-- `/map` and saved-map metadata should be available to late joiners where the
-  producer supports transient-local durability.
-- Command topics should use small queues and should fail safe: stale commands
-  must not keep the robot moving.
-
-## Hardware Bridge Draft
-
-The physical robot will expose the simulation-level contract through an MCU
-bridge instead of direct Gazebo plugins. The current draft lives in
-[`contributions/io-board-interface`](../contributions/io-board-interface).
-
-The bridge should translate standard ROS2 commands into the custom CPU/MCU
-serial protocol and publish hardware telemetry back as standard ROS2 topics
-where possible.
-
-| ROS2 interface | Direction | Hardware source/sink |
-|---|---|---|
-| `/cmd_vel` | CPU -> MCU | Bounded drive setpoint with a short expiry. |
-| `/joint_states` | MCU -> CPU | Wheel encoder ticks converted to wheel joint state. |
-| `/odom` | MCU/bridge -> CPU | Optional wheel odometry derived from encoder ticks. |
-| `/battery_state` | MCU -> CPU | Battery voltage/current and charge state. |
-| `/oomwoo/io/bumper` | MCU -> CPU | Bumper bitfield or future OOMWOO message. |
-| `/oomwoo/io/cliff` | MCU -> CPU | Cliff bitfield or future OOMWOO message. |
-| `/oomwoo/io/wheel_drop` | MCU -> CPU | Wheel-drop bitfield or future OOMWOO message. |
-| `/oomwoo/safety/e_stop` | CPU -> MCU | Software e-stop request; MCU remains final safety authority. |
-| `/camera/obstacle/image_raw` | CPU -> ROS2 | Optional front obstacle camera stream, about 130 degree FoV in simulation. |
-| `/camera/obstacle/camera_info` | CPU -> ROS2 | Camera calibration for the front obstacle camera. |
-| `/oomwoo/dock_ir/front_left` | MCU -> CPU | Final-approach dock IR homing strength. |
-| `/oomwoo/dock_ir/front_right` | MCU -> CPU | Final-approach dock IR homing strength. |
-| `/oomwoo/dock_ir/search_left` | MCU -> CPU | Left-side dock beacon search strength. |
-| `/oomwoo/dock_ir/search_right` | MCU -> CPU | Right-side dock beacon search strength. |
-| `/oomwoo/dock/final_cmd_vel` | CPU -> MCU | Optional low-speed final-docking command after Nav2 reaches predock pose. |
-| `/diagnostics` | MCU/bridge -> CPU | Watchdog, CRC drops, reset reason, fault bits. |
-
-Hard safety events must be handled by the MCU even if ROS2 is down. ROS2 can
-request motion, report state, and run recovery behaviors, but stale CPU
-heartbeats or unsafe sensor states must stop motion at the MCU layer.
-
-## Stack Health Monitor Draft
-
-The software stack should expose one aggregate health/deadman path to the MCU
-instead of relying on independent stale-command behavior for every topic.
-
-Initial simulation-first topics can use JSON over `std_msgs/msg/String` until an
-OOMWOO message package exists:
-
-| ROS2 interface | Producer | Consumer | Purpose |
+| Frame | Owner | Contract meaning | Evidence boundary |
 |---|---|---|---|
-| `/oomwoo/health/roster` | Task launch / job manager | Health monitor | Latched expected-component roster for the active task; marks components critical or advisory. |
-| `/oomwoo/health/component` | Safety-critical nodes | Health monitor | Work-path heartbeat with component id, health level, stamp, and optional detail. |
-| `/oomwoo/health/stack` | Health monitor | Diagnostics / app layer | Aggregated state: no roster, arming, healthy, healthy with advisory faults, or fault. |
-| `/oomwoo/health/mcu_heartbeat` | Health monitor / bridge | MCU bridge | Single stack-health heartbeat forwarded to the MCU only while all expected critical components are fresh and well. |
+| `map` | SLAM/localization | Global frame for SLAM, AMCL, Nav2, and saved maps. | The map publisher and localization behavior are not Phase 0 verified. |
+| `odom` | Base odometry | Locally continuous odometry frame. | The simulator odometry configuration names `odom` to `base_footprint`; no tracked runtime result is claimed here. |
+| `base_footprint` | Robot description / odometry | Planar navigation base frame. | Named by the simulator odometry plugin. |
+| `base_link` | Robot description | Main robot body frame. | Geometry and origin remain open in `ARCHITECTURE.md`. |
+| `base_scan` | Robot description | 2D LiDAR frame. | The simulator URDF `gpu_lidar` names this frame. |
 
-QoS and clock rules:
+## Baseline topic contracts
 
-- `/oomwoo/health/roster` is reliable, transient-local, depth 1 so a monitor
-  started after the active roster publisher still receives the current task.
-- `/oomwoo/health/stack` is reliable, transient-local, depth 1 for late-joining
-  diagnostics consumers.
-- component and MCU heartbeats are reliable and volatile. In particular, an old
-  healthy MCU heartbeat must not be replayed to a late subscriber.
-- component `stamp_sec` values use the producer node's ROS clock, which must be
-  the same clock as the monitor. With `use_sim_time=true`, both follow `/clock`;
-  wall-clock and simulation timestamps must not be mixed.
+The implementation evidence below traces the linked simulator's
+`config/gz_bridge.yaml`, `urdf/plugins.xacro`, launch files, and recovery node.
+The behavior column deliberately does not fill gaps with assumptions.
 
-Fail-safe behavior:
+| Topic | Interface existence | Publisher / implementation | Behavior verification |
+|---|---|---|---|
+| `/cmd_vel` | **implemented** — `geometry_msgs/msg/Twist`, ROS 2 command into the base. Teleop, Nav2, and recovery are named producers in this contract. | **implemented, non-conforming path** — `config/gz_bridge.yaml` maps ROS to Gazebo `cmd_vel`; the URDF diff-drive plugin consumes it. The current simulator recovery node publishes directly to `/cmd_vel`. | **design accepted; runtime blocked** — priority, freshness, preemption, and stop budgets are fixed by [ADR-0001](adr/0001-safe-motion-contract-v1.md). The current direct-publisher path remains headless-simulation-only until the arbiter/filter path has tracked runtime evidence. |
+| `/scan` | **implemented** — `sensor_msgs/msg/LaserScan`, sensor stream from the 2D LiDAR in frame `base_scan`. | **implemented** — URDF `type="gpu_lidar"` publishes `scan`; the world uses `gz-sim-sensors-system`; the bridge maps Gazebo `scan` to ROS `/scan`. | **blocked** — no tracked, version-bound run artifact captures a received `/scan` sample. The source/configuration supports the publisher path only; complete mapping and obstacle-avoidance behavior are separate claims. |
+| `/odom` | **implemented** — `nav_msgs/msg/Odometry`, base state in the `odom` frame. | **implemented** — Gazebo odometry publisher uses `odom_frame=odom`, `robot_base_frame=base_footprint`, and publishes `/odom`; the bridge maps `gz.msgs.Odometry`. | **blocked** — no tracked, version-bound run artifact captures a received `/odom` sample. Navigation-quality accuracy is not thereby accepted. |
+| `/tf` | **implemented** — `tf2_msgs/msg/TFMessage`, pose transforms consumed by pose-aware modules. | **implemented** — the bridge maps Gazebo `tf`; the odometry plugin publishes `/tf`; `robot_state_publisher` receives the xacro-generated `robot_description`. | **blocked** — no tracked, version-bound run artifact captures `/tf` containing `odom` to `base_footprint`. Full `map` localization and every expected transform are separate claims. |
+| `/joint_states` | **implemented** — `sensor_msgs/msg/JointState`, wheel joint state for the robot description and diagnostics. | **implemented** — the Gazebo joint-state publisher names `wheel_left_joint` and `wheel_right_joint`; the bridge maps `gz.msgs.Model` to ROS `/joint_states`. | **blocked** — the source set gives the publisher path but no captured sample or acceptance result for this topic. |
+| `/map` | **implemented** — `nav_msgs/msg/OccupancyGrid`, global map for Nav2, cleaning, zones, and visualization. | **implemented** — the simulator includes `slam_toolbox` mapping configuration and Nav2 map/static-layer configuration; `map.yaml` is a map input/metadata file, not proof that a live `/map` publisher ran. | **blocked** — no source-documented `/map` sample, map-completeness result, or map-save/resume result is available in this lane. |
+| `/bumper_left` | **implemented** — `ros_gz_interfaces/msg/Contacts` in the simulator; raw Gazebo contacts are behind a simulation adapter. | **implemented** — the URDF contact sensor and bridge map the left bumper topic; the recovery node subscribes to `Contacts`. | **implemented** for **publisher existence only** — source/configuration identifies a `Contacts` publisher. **blocked** for a received sample or physical contact event: no tracked run evidence proves that a collision produced a received, correctly filtered event. |
+| `/bumper_right` | **implemented** — `ros_gz_interfaces/msg/Contacts` in the simulator; raw Gazebo contacts are behind a simulation adapter. | **implemented** — the URDF contact sensor and bridge map the right bumper topic; the recovery node subscribes to `Contacts`. | **implemented** for **publisher existence only** — source/configuration identifies a `Contacts` publisher. **blocked** for a received sample or physical contact event: no tracked run evidence proves that a collision produced a received, correctly filtered event. |
 
-- no roster means no MCU heartbeat
-- a missing, stale, or unhealthy critical component stops the MCU heartbeat
-- advisory component faults are reported but do not stop the robot
-- the monitor has an arming window and withholds the MCU heartbeat until the full
-  critical roster is confirmed healthy
-- component heartbeats must be emitted from useful work paths, not from
-  independent timers that can keep running while the component is wedged
+### `/cmd_vel` arbitration and failure behavior
 
-Reference implementation:
-[xbattlax/health-monitor](https://github.com/xbattlax/health-monitor).
+`/cmd_vel` is the command surface, not an ownership claim for any one node.
+The current sources name teleop, Nav2 velocity smoothing/collision monitoring,
+and recovery as possible producers. The Nav2 configuration routes
+`cmd_vel_smoothed` to `cmd_vel`; the simulator recovery node also publishes
+directly to `cmd_vel`.
 
-## Validation Checklist
+[ADR-0001](adr/0001-safe-motion-contract-v1.md) is the canonical
+`safe_motion_contract/v1`. It permits only `manual_drive`, `recovery_test`, and
+`manual_mapping`; Nav2 and docking remain motion-inhibited. Dedicated recovery,
+teleop, docking, and Nav2 inputs feed one arbiter. MCU inhibit and software
+health/e-stop gates outrank recovery, which outranks teleop; docking and Nav2
+remain disabled in this version. Source commands expire after 150 ms, source
+switches include a zero cycle, and cached commands cannot resume after
+preemption or rearming. The accepted health-fault-to-inhibit budget is 170 ms
+after the fault condition becomes true; implementation and timing evidence are
+still blocked.
 
-A module submission that depends on the MVP simulation should document how to
-check the interfaces it uses. At minimum:
+### `/scan` contract details
+
+The simulator source fixes the implementation-facing details: `gpu_lidar`,
+topic `scan`, frame `base_scan`, and the `gz-sim-sensors-system` world plugin.
+The parent architecture describes LiDAR as a CPU-attached sensor. Sensor QoS
+should use sensor-data QoS where configurable; no additional rate or QoS
+requirement is promoted here beyond values present in simulator configuration.
+
+### `/odom` and `/tf` contract details
+
+The simulator odometry plugin is planar (`dimensions=2`) and names
+`odom` → `base_footprint`; its configured publish frequency is an implementation
+detail, not a project-wide acceptance target. `/tf` must be available to the
+navigation graph, but the configuration is not a runtime result. A tracked
+run artifact must record the `odom` → `base_footprint` transform before that
+observation can be promoted to `verified`; `map` transforms require SLAM or
+localization evidence.
+
+### `/joint_states` contract details
+
+The simulator source configures publication of the two wheel joints named by its URDF plugin.
+Hardware is expected to map encoder-derived wheel state to this standard topic,
+but the hardware bridge draft remains optional for `/odom` and does not define a
+final encoder payload or rate.
+
+### `/map` contract details
+
+SLAM or a map server owns `/map`. Consumers may require late-joiner delivery;
+the existing draft recommends transient-local durability where the producer
+supports it. A placeholder map file or a Nav2 static-layer configuration is not
+evidence of a live map publisher, complete mapping, or map-resume behavior.
+
+### Bumper message and event adapter
+
+The simulator bridge uses `ros_gz_interfaces/msg/Contacts`, whose contact list
+is `contacts`; the current source uses per-contact `collision1`, `collision2`,
+`positions`, `normals`, `depths`, and `wrenches`. A consumer treats a non-empty
+contact list as an event only after filtering ground-plane contacts. The
+simulator recovery implementation performs that filter by checking collision
+names for `ground_plane`.
+
+This is a simulation contract only. The hardware bridge draft names
+`/oomwoo/io/bumper` as a future MCU-side bitfield or OOMWOO message, but the
+final hardware message is an open decision. Do not silently substitute it for
+`/bumper_left` or `/bumper_right`.
+
+## Nav2 foundational interfaces (post-MVP)
+
+These interfaces are reserved for the post-MVP foundational navigation scope;
+they are not Phase 0-3 acceptance claims.
+
+| Interface | Type / name source | Publisher / implementation | Behavior verification |
+|---|---|---|---|
+| `/navigate_to_pose` | `nav2_msgs/action/NavigateToPose`, named by the current interface draft and `nav-localize` RFC. | **implemented** path — linked simulator `nav2.launch.py` includes `nav2_bringup`; its configuration includes the Nav2 BT navigator and navigation stack. | **blocked** — no source-documented goal send/result trace in this lane. |
+| `/navigate_through_poses` | `nav2_msgs/action/NavigateThroughPoses`, named by the current interface draft and `nav-localize` RFC. | **implemented** path — provided by the same standard Nav2 bringup path; no OOMWOO-specific wrapper is defined. | **blocked** — no source-documented goal send/result trace in this lane. |
+| Nav2 behavior server | Existing behavior names: `spin`, `backup`, `drive_on_heading`, `wait`; do not invent alternate endpoint names. | **implemented** path — linked simulator navigation configuration enables those Nav2 behavior plugins. | **blocked** — no runtime behavior result or safe arbitration evidence is recorded here. |
+| Nav2 costmaps | Existing Nav2 local/global costmap surfaces; the configuration consumes `/scan` and uses `odom`/`map` frames. | **implemented** path — linked simulator navigation configuration defines local and global costmap plugins. | **blocked** — no costmap publication, obstacle response, or navigation acceptance result is recorded here. |
+| Map saver | Existing Nav2 map-saver service/CLI surface; no OOMWOO-specific service name is added here. | **implemented** path — Nav2 map-saver configuration and SLAM map-saver settings exist in the linked simulator. | **blocked** — no saved-map artifact or resume test is recorded here. |
+
+Actions must use the upstream Nav2 goal, result, and feedback definitions. A
+module must record the exact action server discovery, goal, result, and failure
+behavior in its evidence manifest; this document does not duplicate upstream
+field layouts or invent an OOMWOO action wrapper.
+
+## Recovery and status surfaces
+
+The linked recovery implementation currently uses standard messages and these
+source-defined relative names, which resolve to the root topics below:
+
+| Interface | Type | Direction / purpose | Contract status |
+|---|---|---|---|
+| `/oomwoo/status` | `std_msgs/msg/String` | Recovery node to status consumers; JSON status includes the fields requested by the existing status draft. | **implemented** in the simulator recovery package; the project-wide status API remains open. |
+| `/oomwoo/recovery/behavior_result` | `std_msgs/msg/String` | Behavior execution result into recovery; the current node accepts `succeeded` or `failed` forms. | **implemented** in the simulator recovery package; not a frozen project-wide action contract. |
+| `/oomwoo/safety/e_stop` | `std_msgs/msg/Bool` | Safety request into the simulator recovery node. | **implemented** in the simulator recovery package; hardware MCU authority remains separate. |
+| `/oomwoo/safety/cliff` | `std_msgs/msg/Bool` | Safety signal into the simulator recovery node. | **implemented** in the simulator recovery package; hardware transport is not finalized. |
+| `/oomwoo/safety/wheel_drop` | `std_msgs/msg/Bool` | Safety signal into the simulator recovery node. | **implemented** in the simulator recovery package; hardware transport is not finalized. |
+| `/oomwoo/safety/pickup` | `std_msgs/msg/Bool` | Pickup signal into the simulator recovery node. | **implemented** in the simulator recovery package; hardware transport is not finalized. |
+
+The recovery RFC requires a bounded ladder and pause-and-alert terminal state.
+[ADR-0001](adr/0001-safe-motion-contract-v1.md) fixes the numeric contract:
+at most five steps and one ladder traversal per incident, a 6.0 s total deadline,
+0.14 m/s linear and 0.9 rad/s angular caps, and anti-thrash pause after more than
+three incidents in 120 s or a new incident within 2.0 s. These are accepted
+design limits; headless and hardware behavior remain unverified.
+
+## Stack health monitor draft
+
+The health monitor is a design/RFC surface, not a verified implementation. Until
+an OOMWOO message package exists, the current draft allows JSON over
+`std_msgs/msg/String`:
+
+| Interface | Producer | Consumer | Purpose / QoS contract |
+|---|---|---|---|
+| `/oomwoo/health/roster` | Task launch / job manager | Health monitor | Expected per-task components, marked critical or advisory; reliable, transient-local, depth 1. |
+| `/oomwoo/health/component` | Safety-critical nodes | Health monitor | Work-path heartbeat with component id, health level, stamp, and optional detail; reliable, volatile. |
+| `/oomwoo/health/stack` | Health monitor | Diagnostics / app layer | Aggregate state; reliable, transient-local, depth 1. |
+| `/oomwoo/health/mcu_heartbeat` | Health monitor / bridge | MCU bridge | Forwarded only while all expected critical components are fresh and healthy; reliable, volatile. |
+
+[ADR-0001](adr/0001-safe-motion-contract-v1.md) fixes the Phase 0 roster,
+mode additions, receiver-side clock rules, freshness classes, 1.0 s arming
+window, 50 Hz evaluation/output rate, 100 ms MCU soft-stop timeout, and bounded
+10.0 s CPU-reset escalation. Empty, partial, duplicate, malformed, or
+unauthorized rosters inhibit motion. Component and aggregate heartbeats must
+come from completed work paths, not independent timers. These are accepted
+design values; the health monitor, MCU response, and false-trip behavior remain
+unverified.
+
+## Hardware boundary
+
+The architecture assigns all hard safety to the MCU, independent of Linux and
+ROS 2: bumper, cliff, wheel-drop, current-limit, and CPU-watchdog reactions are
+MCU responsibilities. The CPU may request motion and report state through the
+custom serial bridge, but it never directly owns motors or hard safety. The
+`mcu-io-firmware` RFC says the firmware repository has no code yet, so this is a
+normative design boundary, not a verified hardware implementation.
+
+## QoS and simulation parameters
+
+- Simulation launch uses `use_sim_time=true` where the launch/configuration
+  provides that parameter.
+- Sensor streams such as `/scan` should use sensor-data QoS where configurable.
+- `/map` and saved-map metadata should be late-joiner friendly where the
+  producer supports transient-local durability.
+- Command topics use small queues and fail safe; stale commands must not keep
+  the robot moving.
+- A configured rate or timeout in the linked simulator is implementation
+  evidence only. It is not a project-wide safety limit until promoted into the
+  versioned safe-motion manifest.
+
+## Validation boundary
+
+The source-documented minimum smoke checks are:
 
 ```bash
 ros2 topic list
@@ -214,19 +223,16 @@ ros2 topic echo /bumper_right
 ros2 run tf2_tools view_frames
 ```
 
-For Nav2-based modules, also document how to send a `NavigateToPose` goal and
-how to confirm `/cmd_vel` arbitration is safe.
+For Nav2 modules, record action-server discovery, a goal/result trace, and the
+`/cmd_vel` arbitration result. Record bumper publisher existence separately from
+an induced contact event. The exact Docker/build/xacro/spawn procedure and the
+allowed evidence fields are in
+[`SIMULATION_EVIDENCE_MATRIX.md`](SIMULATION_EVIDENCE_MATRIX.md).
 
-## Miscellaneous
-
-- PR your packages into the official distribution [makerspet/oomwoo-install](https://github.com/makerspet/oomwoo-install)
-- put your ROS2 packages under `/ros_ws/src` (don't create another colcon workspace under `~/`)
-- follow conventions of being able to select a robot package using `kaia config robot.model oomwoo_one`, see [tutorial](https://makerspet.com/blog/simulate-oomwoo-one-robot-vacuum-in-gazebo-with-ros-2/)
-
-## Open Decisions
+## Open decisions
 
 - Final hardware bumper/cliff/wheel-drop message shape.
 - Robot-wide status/error message type and topic.
-- Battery, dust-bin, mop, and dock service state interfaces.
+- CPU/MCU serial frame schema and hardware bridge completion.
 - Localization-confidence interface for relocalization and kidnap detection.
 - Job action/service API for start, pause, resume, cancel, and status.
